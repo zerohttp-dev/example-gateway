@@ -146,6 +146,8 @@ func (noopStorage) Set(context.Context, string, []byte, time.Duration) error { r
 
 func (noopStorage) Delete(context.Context, string) error { return nil }
 
-func (noopStorage) Claim(context.Context, string, []byte, time.Duration) (bool, error) { return false, nil }
+func (noopStorage) Claim(context.Context, string, []byte, time.Duration) (bool, error) {
+	return false, nil
+}
 
 func (noopStorage) Close() error { return nil }
