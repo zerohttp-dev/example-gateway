@@ -63,11 +63,15 @@ func newJWT(cfg config.JWTConfig) (func(http.Handler) http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
-		store = zcjwtauth.NewTokenStore(zcjwtauth.Config{
+		tokenStore, err := zcjwtauth.NewTokenStore(zcjwtauth.Config{
 			KeySet:    keySet,
 			Algorithm: jwa.ES256(),
 			Storage:   noopStorage{},
 		})
+		if err != nil {
+			return nil, err
+		}
+		store = tokenStore
 	default:
 		return nil, fmt.Errorf("jwt auth requires secret or jwks_file")
 	}
@@ -141,5 +145,7 @@ func (noopStorage) Get(context.Context, string) ([]byte, bool, error) { return n
 func (noopStorage) Set(context.Context, string, []byte, time.Duration) error { return nil }
 
 func (noopStorage) Delete(context.Context, string) error { return nil }
+
+func (noopStorage) Claim(context.Context, string, []byte, time.Duration) (bool, error) { return false, nil }
 
 func (noopStorage) Close() error { return nil }

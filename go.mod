@@ -6,10 +6,10 @@ require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/lestrrat-go/jwx/v3 v3.5.1
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
-	go.zerohttp.dev/config/v2 v2.0.0
-	go.zerohttp.dev/contrib/middleware/jwtauth/jwx/v2 v2.0.0
-	go.zerohttp.dev/contrib/middleware/tracer/otel/v2 v2.0.0
-	go.zerohttp.dev/zerohttp/v2 v2.0.0
+	go.zerohttp.dev/config/v2 v2.0.0-rc.1
+	go.zerohttp.dev/contrib/middleware/jwtauth/jwx/v2 v2.0.0-rc.2
+	go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2 v2.0.0-rc.2
+	go.zerohttp.dev/zerohttp/v2 v2.0.0-rc.1
 )
 
 require (
@@ -50,6 +50,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.48.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.12.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
+	go.zerohttp.dev/contrib/middleware/tracer/otel/v2 v2.0.0-rc.2 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect

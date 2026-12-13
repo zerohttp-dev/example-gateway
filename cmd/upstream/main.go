@@ -22,7 +22,7 @@ func main() {
 	})
 
 	app.GET("/health", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-		return zh.R.Text(w, http.StatusOK, "ok")
+		return zh.Render.Text(w, http.StatusOK, "ok")
 	}))
 
 	echo := zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
@@ -46,7 +46,7 @@ func main() {
 		}
 
 		w.Header().Set("X-Upstream", *name)
-		return zh.R.JSON(w, http.StatusOK, zh.M{
+		return zh.Render.JSON(w, http.StatusOK, zh.M{
 			"upstream": *name,
 			"method":   r.Method,
 			"path":     r.URL.Path,
