@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	zctracer "go.zerohttp.dev/contrib/middleware/tracer/otel/v2"
+	zcotlp "go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/healthcheck"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
@@ -88,13 +88,19 @@ func setupTracer(cfg *config.Config) (trace.Tracer, func(), error) {
 		return nil, func() {}, nil
 	}
 
-	tracerImpl, shutdown, err := zctracer.NewGRPCDefault(
-		context.Background(), cfg.Tracer.ServiceName, cfg.Tracer.Endpoint, cfg.Tracer.Insecure,
-	)
+	tracerImpl, shutdown, err := zcotlp.NewGRPC(context.Background(), zcotlp.Config{
+		ServiceName: cfg.Tracer.ServiceName,
+		Endpoint:    cfg.Tracer.Endpoint,
+		Insecure:    cfg.Tracer.Insecure,
+	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("setup tracer: %w", err)
 	}
-	return tracerImpl, shutdown, nil
+	return tracerImpl, func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdown(shutdownCtx)
+	}, nil
 }
 
 // newApp wires the zerohttp server, observability, health checks, and the
@@ -161,7 +167,7 @@ func readinessHandler(gw *gateway.Gateway) zh.HandlerFunc {
 		if !ready {
 			code = http.StatusServiceUnavailable
 		}
-		return zh.R.JSON(w, code, zh.M{"ready": ready, "routes": statuses})
+		return zh.Render.JSON(w, code, zh.M{"ready": ready, "routes": statuses})
 	}
 }
 
