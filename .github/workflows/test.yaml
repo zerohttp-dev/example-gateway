@@ -17,6 +17,9 @@ jobs:
         go-version: [ '1.27.x' ]
         os: [ macos-latest, ubuntu-latest ]
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      checks: write
     steps:
       - name: Fetch Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,7 +31,19 @@ jobs:
           check-latest: true
 
       - name: Run Tests
-        run: go test -race -count=1 -shuffle=on ./...
+        run: go test -race -count=1 -shuffle=on -coverprofile=coverage.txt -covermode=atomic ./...
+
+      - name: Rewrite coverage paths
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.x' }}
+        run: sed -i 's|^go.zerohttp.dev/example-gateway/|github.com/zerohttp-dev/example-gateway/|' coverage.txt
+
+      - name: Upload coverage to Coveralls
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.go-version == '1.27.x' }}
+        uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          file: coverage.txt
+          format: golang
 
   docker:
     runs-on: ubuntu-latest

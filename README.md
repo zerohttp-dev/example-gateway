@@ -1,5 +1,7 @@
 # zerohttp-example-gateway
 
+[![Coverage Status](https://coveralls.io/repos/github/zerohttp-dev/example-gateway/badge.svg?branch=master)](https://coveralls.io/github/zerohttp-dev/example-gateway?branch=master)
+
 An API gateway example built with [zerohttp](https://github.com/zerohttp-dev/zerohttp). It routes requests to upstream pools and composes authentication, traffic, resilience, and observability policies around each route.
 
 ## What it demonstrates
