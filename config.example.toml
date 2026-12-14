@@ -3,6 +3,7 @@ bind_addr = ":8080"
 shutdown_timeout = "30s"
 
 [metrics]
+# Bound to loopback. Keep it local, or expose it only on a trusted network.
 addr = "127.0.0.1:9090"
 
 [tracer]
@@ -71,7 +72,9 @@ type = "api_key"
 
 [gateway.routes.auth.api_key]
 header = "X-API-Key"
-keys = ["dev-internal-key"]
+# This is a placeholder for local demos, not a credential. Replace it with a
+# random value before exposing the route, and never commit a real key.
+keys = ["REPLACE_WITH_A_RANDOM_API_KEY"]
 
 # A JWT-protected route. Tokens are validated with a shared HS256 secret,
 # or with a JWKS file of ES256 public keys.
@@ -86,4 +89,6 @@ keys = ["dev-internal-key"]
 # type = "jwt"
 #
 # [gateway.routes.auth.jwt]
-# secret = "change-me-in-production"
+# Load the real secret from a secret manager or deployment configuration.
+# Never commit it. Use at least 32 random bytes.
+# secret = "REPLACE_WITH_A_RANDOM_SECRET_AT_LEAST_32_BYTES"

@@ -3,7 +3,10 @@ bind_addr = "0.0.0.0:8080"
 shutdown_timeout = "30s"
 
 [metrics]
-addr = "0.0.0.0:9090"
+# Bound to loopback. To scrape metrics from outside the container, override
+# with GATEWAY_METRICS_ADDR=0.0.0.0:9090 (or --metrics-addr) and restrict
+# access to a trusted scraper.
+addr = "127.0.0.1:9090"
 
 [tracer]
 enabled = true
@@ -58,4 +61,6 @@ type = "api_key"
 
 [gateway.routes.auth.api_key]
 header = "X-API-Key"
-keys = ["dev-internal-key"]
+# Placeholder for the demo. Replace it with a random value before exposing
+# the route, and never commit a real key.
+keys = ["REPLACE_WITH_A_RANDOM_API_KEY"]
