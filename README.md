@@ -52,10 +52,13 @@ curl -s localhost:8080/users/1
 curl -si localhost:8080/users/2 | head -5      # X-Gateway-Route: users
 curl -si localhost:8080/nope                   # 404 problem detail
 curl -s localhost:8080/readyz                  # readiness with per-upstream status
-curl -s -H 'X-API-Key: dev-internal-key' localhost:8080/internal
+curl -s -H 'X-API-Key: REPLACE_WITH_A_RANDOM_API_KEY' localhost:8080/internal
 # {"identity":{"user_id":"","scopes":"","auth_type":"api_key"},...}
 curl -si localhost:8080/internal               # 401 without the key
 ```
+
+`config.example.toml` ships a placeholder API key so the internal route works
+in local demos. Replace it with a random value before exposing the gateway.
 
 Demo the resilience policies with the upstream's query parameters:
 
@@ -82,7 +85,7 @@ Configuration is TOML. The file is selected by `--config`, then `GATEWAY_CONFIG`
 |---|---|---|
 | `server.bind_addr` | HTTP listen address | `:8080` |
 | `server.shutdown_timeout` | Graceful shutdown timeout | `30s` |
-| `metrics.addr` | Prometheus listener | `127.0.0.1:9090` |
+| `metrics.addr` | Prometheus listener; loopback by default | `127.0.0.1:9090` |
 | `tracer.enabled` | Enable OTLP tracing | `false` |
 | `tracer.service_name` | OpenTelemetry service name | `gateway` |
 | `tracer.endpoint` | OTLP gRPC endpoint | `localhost:4317` |
@@ -98,10 +101,18 @@ Configuration is TOML. The file is selected by `--config`, then `GATEWAY_CONFIG`
 | `routes[].rate_limit` | Per-route in-memory rate limit | disabled; `100/m` when enabled |
 | `routes[].circuit_breaker` | Per-route circuit breaker | disabled; 5 failures / 30s / 3 successes when enabled |
 | `routes[].auth` | `none`, `jwt`, or `api_key` | `none` |
+| `routes[].auth.api_key.keys` | Static API keys; use random values, not the shipped placeholder | required for `api_key` |
+| `routes[].auth.jwt.secret` | HS256 shared secret, at least 32 bytes; keep it out of version control | - |
 
-Configuration priority: flags > `GATEWAY_*` environment variables > config file > defaults. Routes are defined in the config file.
+Configuration priority: flags > `GATEWAY_*` environment variables > config file > defaults. Routes are defined in the config file, so route-level keys are set there.
 
 Weights are implemented by repeating upstream entries in the proxy's selection pool (capped at 100 entries). With `round_robin`, a 9/1 split sends exactly 90% to the heavy upstream.
+
+## Production settings
+
+- Keep `metrics.addr` on loopback, or expose it only to a trusted scraper on a private network. Do not publish the metrics port to the internet.
+- Replace the placeholder API key in `config.example.toml` and `config.docker.toml` with a random value. Treat API keys and JWT secrets as credentials: render them at deploy time from a secret manager, and never commit real values.
+- The bundled configs serve plain HTTP. Terminate TLS at the gateway or in front of it, and keep the admin and observability surfaces off untrusted networks.
 
 ## Docker
 
@@ -111,6 +122,8 @@ curl -s localhost:8080/users/1
 ```
 
 The image builds both the gateway and the demo upstream. Compose runs one gateway, two upstreams, and Jaeger with tracing enabled; the UI is at http://localhost:16686.
+
+Metrics bind to loopback inside the container and are not published. To scrape them from the host, set `GATEWAY_METRICS_ADDR=0.0.0.0:9090` for the container and publish port `9090` in `docker-compose.yml`; only do that on a trusted network.
 
 While zerohttp v2 is unreleased, the image needs the local checkouts inside the
 build context. Clone `zerohttp`, `config`, and `contrib` into `.deps/`
@@ -124,8 +137,8 @@ docker compose up --build
 
 ## Observability
 
-- `/livez`, `/readyz`, `/startupz` — health endpoints; `/readyz` probes every upstream health endpoint
-- `:9090/metrics` — Prometheus metrics:
+- `/livez`, `/readyz`, `/startupz`: health endpoints; `/readyz` probes every upstream health endpoint
+- `:9090/metrics`: Prometheus metrics:
   - `gateway_requests_total{route}`
   - `gateway_upstream_requests_total{route,upstream,result}`
   - `gateway_upstream_duration_seconds{route,upstream}` histogram
