@@ -29,10 +29,6 @@ client ──► gateway (zerohttp)
 
 ## Quick start
 
-While zerohttp v2 is unreleased, clone `zerohttp`, `config`, and `contrib` next
-to this repository and run `make workspace` before the Go targets. Set
-`ZEROHTTP_DIR`, `CONFIG_DIR`, and `CONTRIB_DIR` to use different locations.
-
 Run two demo upstreams and the gateway:
 
 ```bash
@@ -125,16 +121,6 @@ curl -s localhost:8080/users/1
 The image builds both the gateway and the demo upstream. Compose runs one gateway, two upstreams, and Jaeger with tracing enabled; the UI is at http://localhost:16686.
 
 Metrics bind to loopback inside the container and are not published. To scrape them from the host, set `GATEWAY_METRICS_ADDR=0.0.0.0:9090` for the container and publish port `9090` in `compose.yaml`; only do that on a trusted network.
-
-While zerohttp v2 is unreleased, the image needs the local checkouts inside the
-build context. Clone `zerohttp`, `config`, and `contrib` into `.deps/`
-(`.deps/zerohttp`, `.deps/config`, `.deps/contrib`), then generate the
-workspace with relative paths before building:
-
-```bash
-make workspace ZEROHTTP_DIR=./.deps/zerohttp CONFIG_DIR=./.deps/config CONTRIB_DIR=./.deps/contrib
-docker compose up --build
-```
 
 ## Observability
 

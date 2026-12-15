@@ -6,8 +6,10 @@
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 WORKDIR /build
 
-# Copy the workspace too: while v2 is unreleased, go.work and .deps supply the
-# local modules. After release, a plain go.mod build works without them.
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
+
 COPY . .
 
 ARG TARGETOS

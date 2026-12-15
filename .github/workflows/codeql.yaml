@@ -39,9 +39,6 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: manual
-          config: |
-            paths-ignore:
-              - .deps/**
 
       - name: Build
         run: go build ./...

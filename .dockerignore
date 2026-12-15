@@ -2,10 +2,6 @@
 *
 !go.mod
 !go.sum
-!go.work
-!go.work.sum
-!.deps/
-!.deps/**
 !cmd/
 !cmd/**
 !internal/
