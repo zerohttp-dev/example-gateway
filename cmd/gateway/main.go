@@ -121,8 +121,10 @@ func setupTracer(cfg *config.Config) (trace.Tracer, func(), error) {
 // gateway catch-all routes.
 func newApp(cfg *config.Config, gw *gateway.Gateway, tracerImpl trace.Tracer) *zh.Server {
 	metricsAddr := cfg.Metrics.Addr
+	httpServer := zh.DefaultHTTPServer()
+	httpServer.Addr = cfg.Server.BindAddr
 	appCfg := zh.Config{
-		HTTP: zh.HTTPConfig{Server: &http.Server{Addr: cfg.Server.BindAddr}},
+		HTTP: zh.HTTPConfig{Server: httpServer},
 		Metrics: metrics.Config{
 			Enabled:       new(true),
 			Endpoint:      "/metrics",
@@ -197,7 +199,12 @@ func probe(bindAddr string) int {
 	}
 
 	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get("http://" + net.JoinHostPort(host, port) + "/livez")
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+net.JoinHostPort(host, port)+"/livez", nil)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

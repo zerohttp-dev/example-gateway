@@ -16,6 +16,13 @@ import (
 	"go.zerohttp.dev/example-gateway/internal/gateway"
 )
 
+func mustRequest(t *testing.T, method, url string) *http.Request {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), method, url, nil)
+	zhtest.AssertNoError(t, err)
+	return req
+}
+
 func newTestGateway(t *testing.T, upstreamURL string) *gateway.Gateway {
 	t.Helper()
 	gw, err := gateway.New(config.GatewayConfig{
@@ -50,27 +57,25 @@ func TestNewAppRoutes(t *testing.T) {
 	ts := httptest.NewServer(app)
 	t.Cleanup(ts.Close)
 
-	resp, err := http.Get(ts.URL + "/livez")
+	resp, err := http.DefaultClient.Do(mustRequest(t, http.MethodGet, ts.URL+"/livez"))
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
 	_ = resp.Body.Close()
 
-	resp, err = http.Get(ts.URL + "/readyz")
+	resp, err = http.DefaultClient.Do(mustRequest(t, http.MethodGet, ts.URL+"/readyz"))
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
 	_ = resp.Body.Close()
 
 	// Paths not owned by a health endpoint go to the gateway.
-	resp, err = http.Get(ts.URL + "/api/users")
+	resp, err = http.DefaultClient.Do(mustRequest(t, http.MethodGet, ts.URL+"/api/users"))
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
 	zhtest.AssertEqual(t, "yes", resp.Header.Get("X-Backend"))
 	_ = resp.Body.Close()
 
 	// HEAD is served by the GET catch-all.
-	req, err := http.NewRequest(http.MethodHead, ts.URL+"/api/users", nil)
-	zhtest.AssertNoError(t, err)
-	resp, err = http.DefaultClient.Do(req)
+	resp, err = http.DefaultClient.Do(mustRequest(t, http.MethodHead, ts.URL+"/api/users"))
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
 	_ = resp.Body.Close()
@@ -103,7 +108,11 @@ func TestLoadSheddingRejectsWhenSaturated(t *testing.T) {
 	firstDone := make(chan struct{})
 	go func() {
 		defer close(firstDone)
-		resp, err := http.Get(ts.URL + "/api/slow")
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, ts.URL+"/api/slow", nil)
+		if err != nil {
+			return
+		}
+		resp, err := http.DefaultClient.Do(req)
 		if err == nil {
 			_ = resp.Body.Close()
 		}
@@ -117,7 +126,7 @@ func TestLoadSheddingRejectsWhenSaturated(t *testing.T) {
 
 	// The single in-flight request saturates the limit, so the next request
 	// is shed with 503 before it reaches the gateway.
-	resp, err := http.Get(ts.URL + "/api/slow")
+	resp, err := http.DefaultClient.Do(mustRequest(t, http.MethodGet, ts.URL+"/api/slow"))
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, http.StatusServiceUnavailable, resp.StatusCode)
 	_ = resp.Body.Close()
@@ -140,7 +149,7 @@ func TestReadinessFailsWhenUpstreamDown(t *testing.T) {
 	ts := httptest.NewServer(app)
 	t.Cleanup(ts.Close)
 
-	resp, err := http.Get(ts.URL + "/readyz")
+	resp, err := http.DefaultClient.Do(mustRequest(t, http.MethodGet, ts.URL+"/readyz"))
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, http.StatusServiceUnavailable, resp.StatusCode)
 	_ = resp.Body.Close()

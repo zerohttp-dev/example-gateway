@@ -22,8 +22,10 @@ func main() {
 
 // newApp builds the demo upstream. name identifies the instance in responses.
 func newApp(bindAddr, name string) *zh.Server {
+	httpServer := zh.DefaultHTTPServer()
+	httpServer.Addr = bindAddr
 	app := zh.New(zh.Config{
-		HTTP: zh.HTTPConfig{Server: &http.Server{Addr: bindAddr}},
+		HTTP: zh.HTTPConfig{Server: httpServer},
 	})
 
 	app.GET("/health", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {

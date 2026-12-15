@@ -49,7 +49,7 @@ func upstream(url string) config.UpstreamConfig {
 }
 
 func serve(g *Gateway, method, target, host string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, target, nil)
+	req := httptest.NewRequestWithContext(context.Background(), method, target, nil)
 	if host != "" {
 		req.Host = host
 	}
@@ -242,13 +242,13 @@ func TestAPIKeyAuth(t *testing.T) {
 	rec := serve(g, http.MethodGet, "/internal", "")
 	zhtest.AssertEqual(t, http.StatusUnauthorized, rec.Code)
 
-	req := httptest.NewRequest(http.MethodGet, "/internal", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/internal", nil)
 	req.Header.Set("X-API-Key", "wrong")
 	rec = httptest.NewRecorder()
 	g.ServeHTTP(rec, req)
 	zhtest.AssertEqual(t, http.StatusUnauthorized, rec.Code)
 
-	req = httptest.NewRequest(http.MethodGet, "/internal", nil)
+	req = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/internal", nil)
 	req.Header.Set("X-API-Key", "secret-key")
 	rec = httptest.NewRecorder()
 	g.ServeHTTP(rec, req)
@@ -281,7 +281,7 @@ func TestJWTAuthForwardsIdentity(t *testing.T) {
 	}, jwtauth.AccessToken, time.Minute)
 	zhtest.AssertNoError(t, err)
 
-	req := httptest.NewRequest(http.MethodGet, "/secure", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/secure", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec = httptest.NewRecorder()
 	g.ServeHTTP(rec, req)
@@ -300,7 +300,7 @@ func TestClientIdentityHeadersAreStripped(t *testing.T) {
 		Upstreams: []config.UpstreamConfig{upstream(up.URL)},
 	})
 
-	req := httptest.NewRequest(http.MethodGet, "/users", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/users", nil)
 	req.Header.Set("X-User-ID", "attacker")
 	req.Header.Set("X-Scopes", "admin")
 	rec := httptest.NewRecorder()
@@ -369,7 +369,9 @@ func TestSSEPassthrough(t *testing.T) {
 	ts := httptest.NewServer(g)
 	t.Cleanup(ts.Close)
 
-	resp, err := http.Get(ts.URL + "/events")
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, ts.URL+"/events", nil)
+	zhtest.AssertNoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
 	zhtest.AssertNoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 
@@ -408,7 +410,12 @@ func TestWebSocketPassthrough(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws"
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	conn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	// On a successful dial gorilla replaces the handshake body with an empty
+	// reader, so closing it does not affect the connection.
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
 	zhtest.AssertNoError(t, err)
 	defer func() { _ = conn.Close() }()
 
