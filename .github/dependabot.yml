@@ -1,4 +1,5 @@
 version: 2
+
 updates:
   - package-ecosystem: gomod
     directory: /
@@ -20,6 +21,15 @@ updates:
           - "*"
 
   - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns:
+          - "*"
+
+  - package-ecosystem: pre-commit
     directory: /
     schedule:
       interval: weekly
