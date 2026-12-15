@@ -124,7 +124,7 @@ curl -s localhost:8080/users/1
 
 The image builds both the gateway and the demo upstream. Compose runs one gateway, two upstreams, and Jaeger with tracing enabled; the UI is at http://localhost:16686.
 
-Metrics bind to loopback inside the container and are not published. To scrape them from the host, set `GATEWAY_METRICS_ADDR=0.0.0.0:9090` for the container and publish port `9090` in `docker-compose.yml`; only do that on a trusted network.
+Metrics bind to loopback inside the container and are not published. To scrape them from the host, set `GATEWAY_METRICS_ADDR=0.0.0.0:9090` for the container and publish port `9090` in `compose.yaml`; only do that on a trusted network.
 
 While zerohttp v2 is unreleased, the image needs the local checkouts inside the
 build context. Clone `zerohttp`, `config`, and `contrib` into `.deps/`
