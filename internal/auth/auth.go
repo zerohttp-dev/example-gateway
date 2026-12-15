@@ -42,7 +42,7 @@ func Sanitize(next http.Handler) http.Handler {
 func New(cfg config.AuthConfig) (func(http.Handler) http.Handler, error) {
 	switch cfg.Type {
 	case "", "none":
-		return nil, nil
+		return nil, nil //nolint:nilnil // nil middleware and nil error mean authentication is disabled
 	case "jwt":
 		return newJWT(cfg.JWT)
 	case "api_key":

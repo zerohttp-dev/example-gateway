@@ -64,7 +64,7 @@ func TestJWTWithJWKS(t *testing.T) {
 	signed, err := jwt.Sign(token, jwt.WithKey(jwa.ES256(), key))
 	zhtest.AssertNoError(t, err)
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
 	req.Header.Set("Authorization", "Bearer "+string(signed))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -87,7 +87,7 @@ func TestJWTRejectsMissingToken(t *testing.T) {
 	}))
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
 
 	zhtest.AssertEqual(t, http.StatusUnauthorized, rec.Code)
 }
@@ -104,14 +104,14 @@ func TestAPIKey(t *testing.T) {
 	}))
 
 	for _, key := range []string{"one", "two"} {
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
 		req.Header.Set("X-API-Key", key)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		zhtest.AssertEqual(t, http.StatusOK, rec.Code)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
 	req.Header.Set("X-API-Key", "wrong")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)

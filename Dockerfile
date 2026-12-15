@@ -1,21 +1,24 @@
-FROM golang:1.27.5-alpine AS builder
+# syntax=docker/dockerfile:1
 
+# Build stages run on the build host and cross-compile to the target platform,
+# so an arm64 host does not produce an amd64 binary (or vice versa).
+
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 WORKDIR /build
-
-RUN apk add --no-cache git
 
 # Copy the workspace too: while v2 is unreleased, go.work and .deps supply the
 # local modules. After release, a plain go.mod build works without them.
 COPY . .
 
-ARG GOOS=linux
-ARG GOARCH=amd64
+ARG TARGETOS
+ARG TARGETARCH
 
-ENV GOOS=$GOOS
-ENV GOARCH=$GOARCH
-
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /build/gateway ./cmd/gateway && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /build/upstream ./cmd/upstream
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w" -o /build/gateway ./cmd/gateway && \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags="-s -w" -o /build/upstream ./cmd/upstream
 
 # Distroless static includes CA certificates and a nonroot user, and has no
 # shell or package manager to widen the attack surface.
