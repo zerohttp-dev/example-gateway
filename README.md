@@ -1,5 +1,6 @@
 # zerohttp-example-gateway
 
+[![CI](https://github.com/zerohttp-dev/example-gateway/actions/workflows/test.yaml/badge.svg)](https://github.com/zerohttp-dev/example-gateway/actions/workflows/test.yaml)
 [![Coverage Status](https://coveralls.io/repos/github/zerohttp-dev/example-gateway/badge.svg?branch=master)](https://coveralls.io/github/zerohttp-dev/example-gateway?branch=master)
 
 An API gateway example built with [zerohttp](https://github.com/zerohttp-dev/zerohttp). It routes requests to upstream pools and composes authentication, traffic, resilience, and observability policies around each route.
