@@ -65,19 +65,33 @@ func run(cfg *config.Config) error {
 
 	app := newApp(cfg, gw, tracerImpl)
 
+	return serve(context.Background(), app, cfg.Server.ShutdownTimeout)
+}
+
+// appServer is the part of the server used during startup and shutdown.
+type appServer interface {
+	Start(context.Context) error
+	Shutdown(context.Context) error
+}
+
+// serve runs app until it fails or ctx is canceled, then shuts it down.
+func serve(ctx context.Context, app appServer, timeout time.Duration) error {
 	errCh := make(chan error, 1)
+	// The server outlives a canceled parent context; shutdown is handled
+	// explicitly below so the process can drain in-flight requests.
+	startCtx := context.WithoutCancel(ctx)
 	go func() {
-		errCh <- app.Start(context.Background())
+		errCh <- app.Start(startCtx)
 	}()
 
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	signalCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	select {
 	case err := <-errCh:
 		return err
-	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)
+	case <-signalCtx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		return app.Shutdown(shutdownCtx)
 	}

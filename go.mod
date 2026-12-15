@@ -8,8 +8,8 @@ require (
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.73.0
 	go.zerohttp.dev/config/v2 v2.0.0-rc.3
 	go.zerohttp.dev/contrib/middleware/jwtauth/jwx/v2 v2.0.0-rc.5
-	go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2 v2.0.0-rc.5
-	go.zerohttp.dev/zerohttp/v2 v2.0.0-rc.4
+	go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2 v2.0.0-rc.6
+	go.zerohttp.dev/zerohttp/v2 v2.0.0-rc.6
 )
 
 require (

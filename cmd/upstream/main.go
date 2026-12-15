@@ -17,8 +17,13 @@ func main() {
 	name := flag.String("name", "upstream", "upstream instance name")
 	flag.Parse()
 
+	log.Fatal(newApp(*bindAddr, *name).Start(context.Background()))
+}
+
+// newApp builds the demo upstream. name identifies the instance in responses.
+func newApp(bindAddr, name string) *zh.Server {
 	app := zh.New(zh.Config{
-		HTTP: zh.HTTPConfig{Server: &http.Server{Addr: *bindAddr}},
+		HTTP: zh.HTTPConfig{Server: &http.Server{Addr: bindAddr}},
 	})
 
 	app.GET("/health", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
@@ -45,9 +50,9 @@ func main() {
 			}
 		}
 
-		w.Header().Set("X-Upstream", *name)
+		w.Header().Set("X-Upstream", name)
 		return zh.Render.JSON(w, http.StatusOK, zh.M{
-			"upstream": *name,
+			"upstream": name,
 			"method":   r.Method,
 			"path":     r.URL.Path,
 			"query":    r.URL.RawQuery,
@@ -67,5 +72,5 @@ func main() {
 	app.DELETE("/{path...}", echo)
 	app.OPTIONS("/{path...}", echo)
 
-	log.Fatal(app.Start(context.Background()))
+	return app
 }
