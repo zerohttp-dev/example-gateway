@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -141,4 +144,173 @@ func TestReadinessFailsWhenUpstreamDown(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, http.StatusServiceUnavailable, resp.StatusCode)
 	_ = resp.Body.Close()
+}
+
+func TestSetupTracerDisabled(t *testing.T) {
+	tracerImpl, shutdown, err := setupTracer(&config.Config{})
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertNil(t, tracerImpl)
+	zhtest.AssertNotNil(t, shutdown)
+	shutdown()
+}
+
+func TestSetupTracerInvalidConfig(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tracer.Enabled = true
+	cfg.Tracer.ServiceName = ""
+
+	_, _, err := setupTracer(cfg)
+	if err == nil {
+		t.Fatal("expected configuration error")
+	}
+}
+
+func TestSetupTracerEnabled(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tracer.Enabled = true
+	cfg.Tracer.Endpoint = "127.0.0.1:1"
+
+	tracerImpl, shutdown, err := setupTracer(cfg)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertNotNil(t, tracerImpl)
+	zhtest.AssertNotNil(t, shutdown)
+	shutdown()
+}
+
+func TestProbe(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/livez" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+
+	zhtest.AssertEqual(t, 0, probe(strings.TrimPrefix(server.URL, "http://")))
+
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(failing.Close)
+	zhtest.AssertEqual(t, 1, probe(strings.TrimPrefix(failing.URL, "http://")))
+
+	zhtest.AssertEqual(t, 1, probe("not-an-address"))
+	zhtest.AssertEqual(t, 1, probe("127.0.0.1:1"))
+}
+
+func TestRunTracerError(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tracer.Enabled = true
+	cfg.Tracer.ServiceName = ""
+
+	if err := run(cfg); err == nil {
+		t.Fatal("expected tracer configuration error")
+	}
+}
+
+func TestRunGatewayError(t *testing.T) {
+	cfg := config.Default()
+	cfg.Tracer.Enabled = false
+	cfg.Gateway.Routes = []config.RouteConfig{{
+		Name: "bad",
+		Auth: config.AuthConfig{Type: "unsupported"},
+	}}
+
+	if err := run(cfg); err == nil {
+		t.Fatal("expected gateway build error")
+	}
+}
+
+type fakeServer struct {
+	startErr    error
+	shutdownErr error
+	started     chan struct{}
+	release     chan struct{}
+	shutdowns   chan struct{}
+	once        sync.Once
+}
+
+func newFakeServer(startErr, shutdownErr error) *fakeServer {
+	return &fakeServer{
+		startErr:    startErr,
+		shutdownErr: shutdownErr,
+		started:     make(chan struct{}),
+		release:     make(chan struct{}),
+		shutdowns:   make(chan struct{}),
+	}
+}
+
+func (f *fakeServer) Start(context.Context) error {
+	close(f.started)
+	if f.startErr != nil {
+		return f.startErr
+	}
+	<-f.release
+	return nil
+}
+
+func (f *fakeServer) Shutdown(context.Context) error {
+	f.once.Do(func() {
+		close(f.shutdowns)
+		close(f.release)
+	})
+	return f.shutdownErr
+}
+
+func TestServeStartError(t *testing.T) {
+	wantErr := errors.New("listen failed")
+	err := serve(context.Background(), newFakeServer(wantErr, nil), time.Second)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("expected %v, got %v", wantErr, err)
+	}
+}
+
+func TestServeShutdownOnContextCancel(t *testing.T) {
+	app := newFakeServer(nil, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, app, time.Second) }()
+
+	<-app.started
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("serve: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("serve did not return after cancellation")
+	}
+
+	select {
+	case <-app.shutdowns:
+	default:
+		t.Fatal("server was not shut down")
+	}
+}
+
+func TestServeShutdownError(t *testing.T) {
+	wantErr := errors.New("shutdown failed")
+	app := newFakeServer(nil, wantErr)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- serve(ctx, app, time.Second) }()
+
+	<-app.started
+	cancel()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("expected %v, got %v", wantErr, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("serve did not return after cancellation")
+	}
 }

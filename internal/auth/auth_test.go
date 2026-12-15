@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -115,4 +116,92 @@ func TestAPIKey(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	zhtest.AssertEqual(t, http.StatusUnauthorized, rec.Code)
+}
+
+func TestSanitize(t *testing.T) {
+	var gotUser, gotScopes, gotAuthType string
+	handler := Sanitize(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUser = r.Header.Get(headerUserID)
+		gotScopes = r.Header.Get(headerScopes)
+		gotAuthType = r.Header.Get(headerAuthType)
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+	req.Header.Set(headerUserID, "spoofed")
+	req.Header.Set(headerScopes, "admin")
+	req.Header.Set(headerAuthType, "jwt")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	zhtest.AssertEqual(t, http.StatusOK, rec.Code)
+	zhtest.AssertEmpty(t, gotUser)
+	zhtest.AssertEmpty(t, gotScopes)
+	zhtest.AssertEmpty(t, gotAuthType)
+}
+
+func TestNewNoAuth(t *testing.T) {
+	for _, authType := range []string{"", "none"} {
+		middleware, err := New(config.AuthConfig{Type: authType})
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertNil(t, middleware)
+	}
+}
+
+func TestNewUnsupportedType(t *testing.T) {
+	_, err := New(config.AuthConfig{Type: "unsupported"})
+	if err == nil {
+		t.Fatal("expected unsupported auth type error")
+	}
+}
+
+func TestNewJWTMissingConfig(t *testing.T) {
+	_, err := New(config.AuthConfig{Type: "jwt"})
+	if err == nil {
+		t.Fatal("expected missing JWT configuration error")
+	}
+}
+
+func TestNewJWTInvalidJWKSFile(t *testing.T) {
+	_, err := New(config.AuthConfig{
+		Type: "jwt",
+		JWT:  config.JWTConfig{JWKSFile: filepath.Join(t.TempDir(), "missing.json")},
+	})
+	if err == nil {
+		t.Fatal("expected JWKS read error")
+	}
+}
+
+func TestLoadJWKSErrors(t *testing.T) {
+	tests := map[string]string{
+		"invalid json": "not json",
+		"empty set":    `{"keys":[]}`,
+	}
+	for name, content := range tests {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "jwks.json")
+			zhtest.AssertNoError(t, os.WriteFile(path, []byte(content), 0o600))
+			if _, err := loadJWKS(path); err == nil {
+				t.Fatal("expected error")
+			}
+		})
+	}
+}
+
+func TestNoopStorage(t *testing.T) {
+	storage := noopStorage{}
+	ctx := context.Background()
+
+	_, ok, err := storage.Get(ctx, "key")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, ok)
+
+	zhtest.AssertNoError(t, storage.Set(ctx, "key", []byte("value"), time.Minute))
+	zhtest.AssertNoError(t, storage.Delete(ctx, "key"))
+
+	claimed, err := storage.Claim(ctx, "key", []byte("value"), time.Minute)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, claimed)
+
+	zhtest.AssertNoError(t, storage.Close())
 }
