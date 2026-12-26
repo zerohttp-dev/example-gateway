@@ -31,7 +31,7 @@ help:
 	@echo "make run-upstream-b"
 	@echo "	run the second demo upstream on :8082"
 	@echo "make compose-up"
-	@echo "	run the gateway and demo upstreams in Docker"
+	@echo "	run the gateway, demo upstreams, and Grafana LGTM in Docker"
 	@echo "make compose-down"
 	@echo "	stop the Docker services"
 	@echo "make docker-build"

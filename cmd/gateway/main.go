@@ -13,13 +13,11 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	zcotlp "go.zerohttp.dev/contrib/middleware/tracer/otel/otlp/v2"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/healthcheck"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
 	"go.zerohttp.dev/zerohttp/v2/middleware/loadshed"
 	"go.zerohttp.dev/zerohttp/v2/middleware/tracer"
-	"go.zerohttp.dev/zerohttp/v2/trace"
 
 	"go.zerohttp.dev/example-gateway/internal/config"
 	"go.zerohttp.dev/example-gateway/internal/gateway"
@@ -44,14 +42,20 @@ func main() {
 }
 
 func run(cfg *config.Config) error {
-	tracerImpl, shutdownTracer, err := setupTracer(cfg)
+	obs, shutdownObs, err := setupObservability(context.Background(), cfg)
 	if err != nil {
 		return err
 	}
-	defer shutdownTracer()
+	if shutdownObs != nil {
+		defer func() { _ = shutdownObs() }()
+	}
+	if cfg.OTel.Enabled {
+		log.Printf("OpenTelemetry enabled (service=%s, protocol=%s, endpoint=%s, export_interval=%s, insecure=%t)",
+			cfg.OTel.ServiceName, cfg.OTel.Protocol, cfg.OTel.Endpoint, cfg.OTel.ExportInterval, cfg.OTel.Insecure)
+	}
 
 	var transport http.RoundTripper
-	if cfg.Tracer.Enabled {
+	if cfg.OTel.Enabled {
 		transport = otelhttp.NewTransport(http.DefaultTransport)
 	} else {
 		transport = http.DefaultTransport
@@ -63,7 +67,7 @@ func run(cfg *config.Config) error {
 	}
 	defer gw.Close()
 
-	app := newApp(cfg, gw, tracerImpl)
+	app := newApp(cfg, gw, obs)
 
 	return serve(context.Background(), app, cfg.Server.ShutdownTimeout)
 }
@@ -97,53 +101,38 @@ func serve(ctx context.Context, app appServer, timeout time.Duration) error {
 	}
 }
 
-func setupTracer(cfg *config.Config) (trace.Tracer, func(), error) {
-	if !cfg.Tracer.Enabled {
-		return nil, func() {}, nil
-	}
-
-	tracerImpl, shutdown, err := zcotlp.NewGRPC(context.Background(), zcotlp.Config{
-		ServiceName: cfg.Tracer.ServiceName,
-		Endpoint:    cfg.Tracer.Endpoint,
-		Insecure:    cfg.Tracer.Insecure,
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("setup tracer: %w", err)
-	}
-	return tracerImpl, func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = shutdown(shutdownCtx)
-	}, nil
-}
-
 // newApp wires the zerohttp server, observability, health checks, and the
 // gateway catch-all routes.
-func newApp(cfg *config.Config, gw *gateway.Gateway, tracerImpl trace.Tracer) *zh.Server {
-	metricsAddr := cfg.Metrics.Addr
+func newApp(cfg *config.Config, gw *gateway.Gateway, obs observability) *zh.Server {
 	httpServer := zh.DefaultHTTPServer()
 	httpServer.Addr = cfg.Server.BindAddr
 	appCfg := zh.Config{
 		HTTP: zh.HTTPConfig{Server: httpServer},
 		Metrics: metrics.Config{
-			Enabled:       new(true),
-			Endpoint:      "/metrics",
-			ServerAddr:    &metricsAddr,
+			Enabled:       new(obs.observer != nil),
+			Observer:      obs.observer,
 			ExcludedPaths: []string{"/livez", "/readyz", "/startupz"},
 		},
 	}
-	if tracerImpl != nil {
-		appCfg.Tracer = tracer.Config{TracerField: tracerImpl}
+	if obs.logger != nil {
+		appCfg.Logger = obs.logger
+	}
+	if obs.tracer != nil {
+		appCfg.Tracer = tracer.Config{TracerField: obs.tracer}
 	}
 
 	app := zh.New(appCfg)
+
+	if obs.registry != nil {
+		app.Use(withMetricsRegistry(obs.registry))
+	}
 
 	if cfg.Gateway.LoadShedding.Enabled {
 		app.Use(loadshed.New(loadshed.Config{
 			InitialLimit:  cfg.Gateway.LoadShedding.InitialLimit,
 			MinLimit:      cfg.Gateway.LoadShedding.MinLimit,
 			MaxLimit:      cfg.Gateway.LoadShedding.MaxLimit,
-			ExcludedPaths: []string{"/livez", "/readyz", "/startupz", "/metrics"},
+			ExcludedPaths: []string{"/livez", "/readyz", "/startupz"},
 		}))
 	}
 
@@ -161,6 +150,16 @@ func newApp(cfg *config.Config, gw *gateway.Gateway, tracerImpl trace.Tracer) *z
 	app.CONNECT("/{path...}", gw)
 
 	return app
+}
+
+// withMetricsRegistry exposes the OTel registry adapter to route middleware
+// and handlers that record custom metrics through the zerohttp registry API.
+func withMetricsRegistry(reg metrics.Registry) zh.MiddlewareFunc {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(metrics.WithRegistry(r.Context(), reg)))
+		})
+	}
 }
 
 // readinessHandler reports ready only when every route has at least one

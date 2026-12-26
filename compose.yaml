@@ -2,8 +2,6 @@ services:
   gateway:
     build: .
     ports:
-      # Metrics bind to loopback inside the container. To scrape them from
-      # the host, set GATEWAY_METRICS_ADDR=0.0.0.0:9090 and add "9090:9090".
       - "8080:8080"
     volumes:
       - ./config.docker.toml:/config.toml:ro
@@ -11,13 +9,19 @@ services:
     depends_on:
       - upstream-a
       - upstream-b
-      - jaeger
+      - lgtm
 
-  jaeger:
-    image: jaegertracing/jaeger:2.23.0
+  lgtm:
+    image: grafana/otel-lgtm:0.44.0
     ports:
-      - "16686:16686"
-      - "4317:4317"
+      - "3000:3000" # Grafana UI
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP
+    environment:
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /otel-lgtm/grafana-dashboard-red-metrics-classic.json
+    volumes:
+      - lgtm-data:/data
+      - ./grafana/provisioning/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/grafana-dashboards.yaml:ro
 
   upstream-a:
     build: .
@@ -28,3 +32,6 @@ services:
     build: .
     entrypoint: ["/upstream"]
     command: ["--bind-addr", ":8080", "--name", "upstream-b"]
+
+volumes:
+  lgtm-data:

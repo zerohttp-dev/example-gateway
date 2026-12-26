@@ -53,7 +53,7 @@ func TestNewAppRoutes(t *testing.T) {
 	cfg := config.Default()
 	cfg.Gateway.LoadShedding.Enabled = false
 
-	app := newApp(cfg, newTestGateway(t, upstream.URL), nil)
+	app := newApp(cfg, newTestGateway(t, upstream.URL), observability{})
 	ts := httptest.NewServer(app)
 	t.Cleanup(ts.Close)
 
@@ -101,7 +101,7 @@ func TestLoadSheddingRejectsWhenSaturated(t *testing.T) {
 		MaxLimit:     1,
 	}
 
-	app := newApp(cfg, newTestGateway(t, upstream.URL), nil)
+	app := newApp(cfg, newTestGateway(t, upstream.URL), observability{})
 	ts := httptest.NewServer(app)
 	t.Cleanup(ts.Close)
 
@@ -145,7 +145,7 @@ func TestReadinessFailsWhenUpstreamDown(t *testing.T) {
 	cfg := config.Default()
 	cfg.Gateway.LoadShedding.Enabled = false
 
-	app := newApp(cfg, newTestGateway(t, upstreamURL), nil)
+	app := newApp(cfg, newTestGateway(t, upstreamURL), observability{})
 	ts := httptest.NewServer(app)
 	t.Cleanup(ts.Close)
 
@@ -153,37 +153,6 @@ func TestReadinessFailsWhenUpstreamDown(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertEqual(t, http.StatusServiceUnavailable, resp.StatusCode)
 	_ = resp.Body.Close()
-}
-
-func TestSetupTracerDisabled(t *testing.T) {
-	tracerImpl, shutdown, err := setupTracer(&config.Config{})
-	zhtest.AssertNoError(t, err)
-	zhtest.AssertNil(t, tracerImpl)
-	zhtest.AssertNotNil(t, shutdown)
-	shutdown()
-}
-
-func TestSetupTracerInvalidConfig(t *testing.T) {
-	cfg := config.Default()
-	cfg.Tracer.Enabled = true
-	cfg.Tracer.ServiceName = ""
-
-	_, _, err := setupTracer(cfg)
-	if err == nil {
-		t.Fatal("expected configuration error")
-	}
-}
-
-func TestSetupTracerEnabled(t *testing.T) {
-	cfg := config.Default()
-	cfg.Tracer.Enabled = true
-	cfg.Tracer.Endpoint = "127.0.0.1:1"
-
-	tracerImpl, shutdown, err := setupTracer(cfg)
-	zhtest.AssertNoError(t, err)
-	zhtest.AssertNotNil(t, tracerImpl)
-	zhtest.AssertNotNil(t, shutdown)
-	shutdown()
 }
 
 func TestProbe(t *testing.T) {
@@ -208,19 +177,19 @@ func TestProbe(t *testing.T) {
 	zhtest.AssertEqual(t, 1, probe("127.0.0.1:1"))
 }
 
-func TestRunTracerError(t *testing.T) {
+func TestRunObservabilityError(t *testing.T) {
 	cfg := config.Default()
-	cfg.Tracer.Enabled = true
-	cfg.Tracer.ServiceName = ""
+	cfg.OTel.Enabled = true
+	cfg.OTel.ServiceName = ""
 
 	if err := run(cfg); err == nil {
-		t.Fatal("expected tracer configuration error")
+		t.Fatal("expected observability configuration error")
 	}
 }
 
 func TestRunGatewayError(t *testing.T) {
 	cfg := config.Default()
-	cfg.Tracer.Enabled = false
+	cfg.OTel.Enabled = false
 	cfg.Gateway.Routes = []config.RouteConfig{{
 		Name: "bad",
 		Auth: config.AuthConfig{Type: "unsupported"},

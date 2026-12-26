@@ -13,7 +13,7 @@ An API gateway example built with [zerohttp](https://github.com/zerohttp-dev/zer
 - Load balancing (round-robin, random, least connections) and upstream health checks
 - Per-route timeouts, circuit breaking, rate limiting, path rewrites, and header policies
 - Adaptive load shedding
-- OpenTelemetry tracing (gateway → upstream) and Prometheus metrics, including per-route upstream latency
+- Structured JSON logs with trace correlation and OpenTelemetry logs, RED metrics, and traces over OTLP, including per-route upstream latency
 - `/readyz` that reports ready only when every route has a healthy upstream
 - Graceful shutdown and a distroless container image
 
@@ -24,7 +24,7 @@ client ──► gateway (zerohttp)
               ├── /users  ──► weighted upstream pool: auth + LB + health + timeout + breaker + rate limit
               ├── /orders ──► upstream pool
               ├── /internal ──► API-key protected route
-              └── /livez, /readyz, /startupz, :9090/metrics
+              └── /livez, /readyz, /startupz, OTLP to Grafana LGTM
 ```
 
 ## Quick start
@@ -82,10 +82,12 @@ Configuration is TOML. The file is selected by `--config`, then `GATEWAY_CONFIG`
 |---|---|---|
 | `server.bind_addr` | HTTP listen address | `:8080` |
 | `server.shutdown_timeout` | Graceful shutdown timeout | `30s` |
-| `metrics.addr` | Prometheus listener; loopback by default | `127.0.0.1:9090` |
-| `tracer.enabled` | Enable OTLP tracing | `false` |
-| `tracer.service_name` | OpenTelemetry service name | `gateway` |
-| `tracer.endpoint` | OTLP gRPC endpoint | `localhost:4317` |
+| `otel.enabled` | Enable OpenTelemetry logs, metrics, and traces | `false` |
+| `otel.service_name` | OpenTelemetry service name | `gateway` |
+| `otel.protocol` | OTLP transport: `grpc` or `http` | `grpc` |
+| `otel.endpoint` | OTLP collector address | `localhost:4317` |
+| `otel.export_interval` | Batch export interval shared by logs, metrics, and traces | `5s` |
+| `otel.insecure` | Disable TLS for the OTLP connection | `false` |
 | `gateway.load_shedding.*` | Adaptive load shedding | enabled |
 | `routes[].upstreams[].url` | Upstream base URL | required |
 | `routes[].upstreams[].weight` | Relative traffic weight | `1` |
@@ -107,7 +109,7 @@ Weights are implemented by repeating upstream entries in the proxy's selection p
 
 ## Production settings
 
-- Keep `metrics.addr` on loopback, or expose it only to a trusted scraper on a private network. Do not publish the metrics port to the internet.
+- Point `otel.endpoint` at a trusted collector and keep TLS on outside local development. Set `otel.insecure = true` only for plaintext collectors like the bundled LGTM stack, and keep the collector's OTLP ports on a private network.
 - Replace the placeholder API key in `config.example.toml` and `config.docker.toml` with a random value. Treat API keys and JWT secrets as credentials: render them at deploy time from a secret manager, and never commit real values.
 - The bundled configs serve plain HTTP. Terminate TLS at the gateway or in front of it, and keep the admin and observability surfaces off untrusted networks.
 
@@ -118,21 +120,19 @@ docker compose up --build
 curl -s localhost:8080/users/1
 ```
 
-The image builds both the gateway and the demo upstream. Compose runs one gateway, two upstreams, and Jaeger with tracing enabled; the UI is at http://localhost:16686.
+The image builds both the gateway and the demo upstream. Compose runs one gateway, two upstreams, and Grafana LGTM (OpenTelemetry Collector, Prometheus, Tempo, Loki, and Grafana). The gateway exports logs, metrics, and traces over OTLP to `lgtm:4317`; open http://localhost:3000 to view the provisioned classic RED metrics dashboard and explore logs and traces. A named `lgtm-data` volume persists telemetry under `/data`; this stack is intended for local development and demos.
 
-Metrics bind to loopback inside the container and are not published. To scrape them from the host, set `GATEWAY_METRICS_ADDR=0.0.0.0:9090` for the container and publish port `9090` in `compose.yaml`; only do that on a trusted network.
+The gateway does not expose a Prometheus `/metrics` endpoint. The compose stack mounts a custom dashboard provisioning file so only the classic RED metrics dashboard is loaded, and adds `service.instance.id` to the OpenTelemetry resource so Prometheus populates the `instance` label the dashboard filters on.
 
 ## Observability
 
 - `/livez`, `/readyz`, `/startupz`: health endpoints; `/readyz` probes every upstream health endpoint
-- `:9090/metrics`: Prometheus metrics:
-  - `gateway_requests_total{route}`
-  - `gateway_upstream_requests_total{route,upstream,result}`
-  - `gateway_upstream_duration_seconds{route,upstream}` histogram
-  - load shedding metrics from zerohttp: `loadshed_admitted_total`,
-    `loadshed_rejected_total`, `loadshed_limit`, `loadshed_in_flight`, and more
-  - zerohttp's default middleware metrics
-- OpenTelemetry spans for inbound requests, with `traceparent` propagated to upstreams
+- JSON logs on stdout, always carrying `trace_id` and `span_id` when a request has an active span
+- With `otel.enabled`, logs, metrics, and traces are exported over OTLP/gRPC or OTLP/HTTP:
+  - standard HTTP server metrics from OpenTelemetry semantic conventions: request duration, request and response body sizes, and active requests
+  - custom gateway metrics through the OTel registry adapter: `gateway_requests_total{route}`, `gateway_upstream_requests_total{route,upstream,result}`, and `gateway_upstream_duration_seconds{route,upstream}` histogram
+  - load shedding metrics from zerohttp: `loadshed_admitted_total`, `loadshed_rejected_total`, `loadshed_limit`, `loadshed_in_flight`, and more
+  - OpenTelemetry spans for inbound requests, with `traceparent` propagated to upstreams
 
 ## Notes
 
