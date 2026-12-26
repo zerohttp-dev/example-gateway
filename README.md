@@ -5,7 +5,7 @@
 
 An API gateway example built with [zerohttp](https://github.com/zerohttp-dev/zerohttp). It routes requests to upstream pools and composes authentication, traffic, resilience, and observability policies around each route.
 
-## What it demonstrates
+## Features
 
 - Config-driven host/path routing with per-route upstream pools
 - Weighted traffic splitting for canary rollouts
@@ -27,11 +27,16 @@ client ──► gateway (zerohttp)
               └── /livez, /readyz, /startupz, OTLP to Grafana LGTM
 ```
 
+## Requirements
+
+- Go 1.27+
+- Docker and Compose v2 for the compose stack
+
 ## Quick start
 
 Run two demo upstreams and the gateway:
 
-```bash
+```shell
 # terminal 1
 go run ./cmd/upstream --bind-addr :8081 --name upstream-a
 
@@ -42,7 +47,9 @@ go run ./cmd/upstream --bind-addr :8082 --name upstream-b
 go run ./cmd/gateway --config config.example.toml
 ```
 
-```bash
+The three terminals are also available as `make run-upstream-a`, `make run-upstream-b`, and `make run`.
+
+```shell
 curl -s localhost:8080/users/1
 # {"method":"GET","path":"/users/1","query":"","upstream":"upstream-a","identity":{...}}
 
@@ -59,7 +66,7 @@ in local demos. Replace it with a random value before exposing the gateway.
 
 Demo the resilience policies with the upstream's query parameters:
 
-```bash
+```shell
 # Request timeout (route timeout is 5s in config.example.toml)
 curl -si 'localhost:8080/users?delay=6s'
 
@@ -115,12 +122,12 @@ Weights are implemented by repeating upstream entries in the proxy's selection p
 
 ## Docker
 
-```bash
-docker compose up --build
+```shell
+make compose-up
 curl -s localhost:8080/users/1
 ```
 
-The image builds both the gateway and the demo upstream. Compose runs one gateway, two upstreams, and Grafana LGTM (OpenTelemetry Collector, Prometheus, Tempo, Loki, and Grafana). The gateway exports logs, metrics, and traces over OTLP to `lgtm:4317`; open http://localhost:3000 to view the provisioned classic RED metrics dashboard and explore logs and traces. A named `lgtm-data` volume persists telemetry under `/data`; this stack is intended for local development and demos.
+`make compose-down` stops the stack. The image builds both the gateway and the demo upstream. Compose runs one gateway, two upstreams, and Grafana LGTM (OpenTelemetry Collector, Prometheus, Tempo, Loki, and Grafana). The gateway exports logs, metrics, and traces over OTLP to `lgtm:4317`; open http://localhost:3000 to view the provisioned classic RED metrics dashboard and explore logs and traces. A named `lgtm-data` volume persists telemetry under `/data`; this stack is intended for local development and demos.
 
 The gateway does not expose a Prometheus `/metrics` endpoint. The compose stack mounts a custom dashboard provisioning file so only the classic RED metrics dashboard is loaded, and adds `service.instance.id` to the OpenTelemetry resource so Prometheus populates the `instance` label the dashboard filters on.
 
@@ -134,6 +141,16 @@ The gateway does not expose a Prometheus `/metrics` endpoint. The compose stack 
   - load shedding metrics from zerohttp: `loadshed_admitted_total`, `loadshed_rejected_total`, `loadshed_limit`, `loadshed_in_flight`, and more
   - OpenTelemetry spans for inbound requests, with `traceparent` propagated to upstreams
 
+## Development
+
+```shell
+make test     # race tests
+make lint     # golangci-lint
+make fmt      # gofumpt + goimports
+make audit    # govulncheck
+make run      # run the gateway with config.example.toml
+```
+
 ## Notes
 
 - Rate limits are per gateway instance and in memory. For a fleet, use the Redis store from [zerohttp-dev/contrib](https://github.com/zerohttp-dev/contrib) (`middleware/ratelimit`).
@@ -141,3 +158,7 @@ The gateway does not expose a Prometheus `/metrics` endpoint. The compose stack 
 - Upstream health checks remove failing backends from rotation, but in-flight requests are not retried.
 - JWT JWKS validation is ES256-only; HS256 is available for self-contained setups.
 - The demo upstream's `fail=1` and `delay=...` query parameters exist only to demonstrate the gateway policies.
+
+## License
+
+MIT License - see [LICENSE](LICENSE) for details.
