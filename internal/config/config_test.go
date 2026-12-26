@@ -16,8 +16,13 @@ const validConfig = `
 bind_addr = "127.0.0.1:9099"
 shutdown_timeout = "10s"
 
-[metrics]
-addr = "127.0.0.1:9091"
+[otel]
+enabled = true
+service_name = "gateway-test"
+protocol = "http"
+endpoint = "collector:4318"
+export_interval = "15s"
+insecure = true
 
 [[gateway.routes]]
 name = "users"
@@ -55,8 +60,7 @@ func isolate(t *testing.T) string {
 	for _, key := range []string{
 		"CONFIG",
 		"SERVER_BIND_ADDR", "SERVER_SHUTDOWN_TIMEOUT",
-		"METRICS_ADDR",
-		"TRACER_ENABLED", "TRACER_SERVICE_NAME", "TRACER_ENDPOINT", "TRACER_INSECURE",
+		"OTEL_ENABLED", "OTEL_SERVICE_NAME", "OTEL_PROTOCOL", "OTEL_ENDPOINT", "OTEL_EXPORT_INTERVAL", "OTEL_INSECURE",
 		"GATEWAY_LOAD_SHEDDING_ENABLED", "GATEWAY_LOAD_SHEDDING_INITIAL_LIMIT",
 		"GATEWAY_LOAD_SHEDDING_MIN_LIMIT", "GATEWAY_LOAD_SHEDDING_MAX_LIMIT",
 	} {
@@ -84,10 +88,12 @@ func TestDefault(t *testing.T) {
 
 	zhtest.AssertEqual(t, ":8080", cfg.Server.BindAddr)
 	zhtest.AssertEqual(t, 30*time.Second, cfg.Server.ShutdownTimeout)
-	zhtest.AssertEqual(t, "127.0.0.1:9090", cfg.Metrics.Addr)
-	zhtest.AssertFalse(t, cfg.Tracer.Enabled)
-	zhtest.AssertEqual(t, AppName, cfg.Tracer.ServiceName)
-	zhtest.AssertEqual(t, "localhost:4317", cfg.Tracer.Endpoint)
+	zhtest.AssertFalse(t, cfg.OTel.Enabled)
+	zhtest.AssertEqual(t, AppName, cfg.OTel.ServiceName)
+	zhtest.AssertEqual(t, "grpc", cfg.OTel.Protocol)
+	zhtest.AssertEqual(t, "localhost:4317", cfg.OTel.Endpoint)
+	zhtest.AssertEqual(t, 5*time.Second, cfg.OTel.ExportInterval)
+	zhtest.AssertFalse(t, cfg.OTel.Insecure)
 	zhtest.AssertTrue(t, cfg.Gateway.LoadShedding.Enabled)
 	zhtest.AssertEqual(t, 100, cfg.Gateway.LoadShedding.InitialLimit)
 	zhtest.AssertEqual(t, 10, cfg.Gateway.LoadShedding.MinLimit)
@@ -103,7 +109,12 @@ func TestLoad_ConfigFile(t *testing.T) {
 
 	zhtest.AssertEqual(t, "127.0.0.1:9099", cfg.Server.BindAddr)
 	zhtest.AssertEqual(t, 10*time.Second, cfg.Server.ShutdownTimeout)
-	zhtest.AssertEqual(t, "127.0.0.1:9091", cfg.Metrics.Addr)
+	zhtest.AssertTrue(t, cfg.OTel.Enabled)
+	zhtest.AssertEqual(t, "gateway-test", cfg.OTel.ServiceName)
+	zhtest.AssertEqual(t, "http", cfg.OTel.Protocol)
+	zhtest.AssertEqual(t, "collector:4318", cfg.OTel.Endpoint)
+	zhtest.AssertEqual(t, 15*time.Second, cfg.OTel.ExportInterval)
+	zhtest.AssertTrue(t, cfg.OTel.Insecure)
 	zhtest.AssertEqual(t, 1, len(cfg.Gateway.Routes))
 
 	route := cfg.Gateway.Routes[0]
@@ -130,24 +141,39 @@ func TestLoad_ConfigFile(t *testing.T) {
 
 func TestLoad_FlagsOverrideFile(t *testing.T) {
 	withConfigFile(t, validConfig)
-	withArgs(t, "--bind-addr", "0.0.0.0:8080", "--metrics-addr", "0.0.0.0:9092")
+	withArgs(t,
+		"--bind-addr", "0.0.0.0:8080",
+		"--otel-service-name", "flag-service",
+		"--otel-protocol", "grpc",
+		"--otel-endpoint", "flag:4317",
+		"--otel-export-interval", "20s",
+		"--otel-insecure=false",
+	)
 
 	cfg, err := Load()
 	zhtest.AssertNoError(t, err)
 
 	zhtest.AssertEqual(t, "0.0.0.0:8080", cfg.Server.BindAddr)
-	zhtest.AssertEqual(t, "0.0.0.0:9092", cfg.Metrics.Addr)
+	zhtest.AssertEqual(t, "flag-service", cfg.OTel.ServiceName)
+	zhtest.AssertEqual(t, "grpc", cfg.OTel.Protocol)
+	zhtest.AssertEqual(t, "flag:4317", cfg.OTel.Endpoint)
+	zhtest.AssertEqual(t, 20*time.Second, cfg.OTel.ExportInterval)
+	zhtest.AssertFalse(t, cfg.OTel.Insecure)
 }
 
 func TestLoad_EnvOverridesFile(t *testing.T) {
 	withConfigFile(t, validConfig)
 	withArgs(t)
 	t.Setenv(envName("SERVER_BIND_ADDR"), "0.0.0.0:7777")
+	t.Setenv(envName("OTEL_PROTOCOL"), "grpc")
+	t.Setenv(envName("OTEL_ENDPOINT"), "env:4317")
 
 	cfg, err := Load()
 	zhtest.AssertNoError(t, err)
 
 	zhtest.AssertEqual(t, "0.0.0.0:7777", cfg.Server.BindAddr)
+	zhtest.AssertEqual(t, "grpc", cfg.OTel.Protocol)
+	zhtest.AssertEqual(t, "env:4317", cfg.OTel.Endpoint)
 }
 
 func TestLoad_ExplicitConfigPath(t *testing.T) {
@@ -216,6 +242,59 @@ func TestLoad_ShippedConfigFiles(t *testing.T) {
 			cfg, err := Load()
 			zhtest.AssertNoError(t, err)
 			zhtest.AssertNotEmpty(t, cfg.Server.BindAddr)
+		})
+	}
+}
+
+func TestLoad_InvalidOTelConfig(t *testing.T) {
+	tests := []struct {
+		name    string
+		content string
+		errPart string
+	}{
+		{
+			name: "missing endpoint",
+			content: `
+[otel]
+enabled = true
+endpoint = ""
+
+[[gateway.routes]]
+name = "users"
+path = "/users"
+
+[[gateway.routes.upstreams]]
+url = "http://localhost:8081"
+`,
+			errPart: "otel.endpoint is required",
+		},
+		{
+			name: "unsupported protocol",
+			content: `
+[otel]
+enabled = true
+protocol = "udp"
+endpoint = "collector:4317"
+
+[[gateway.routes]]
+name = "users"
+path = "/users"
+
+[[gateway.routes.upstreams]]
+url = "http://localhost:8081"
+`,
+			errPart: "otel.protocol must be grpc or http",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withConfigFile(t, tt.content)
+			withArgs(t)
+
+			_, err := Load()
+			zhtest.AssertError(t, err)
+			zhtest.AssertErrorContains(t, err, tt.errPart)
 		})
 	}
 }

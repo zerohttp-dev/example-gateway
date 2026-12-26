@@ -90,9 +90,6 @@ jobs:
           [server]
           bind_addr = "0.0.0.0:8080"
 
-          [metrics]
-          addr = "0.0.0.0:9090"
-
           [[gateway.routes]]
           name = "smoke"
           path = "/smoke"

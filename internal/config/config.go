@@ -20,31 +20,28 @@ var ErrHelp = zcconfig.ErrHelp
 // Config is the gateway configuration.
 type Config struct {
 	Server  ServerConfig  `mapstructure:"server"`
-	Metrics MetricsConfig `mapstructure:"metrics"`
-	Tracer  TracerConfig  `mapstructure:"tracer"`
+	OTel    OTelConfig    `mapstructure:"otel"`
 	Gateway GatewayConfig `mapstructure:"gateway"`
 	// Healthcheck is set by the --healthcheck flag and is not read from the
 	// config file.
 	Healthcheck bool `mapstructure:"-"`
 }
 
-// TracerConfig holds OpenTelemetry tracing configuration.
-type TracerConfig struct {
-	Enabled     bool   `mapstructure:"enabled" flag:"tracer-enabled" usage:"Enable OpenTelemetry tracing"`
-	ServiceName string `mapstructure:"service_name" flag:"tracer-service-name" usage:"OpenTelemetry service name"`
-	Endpoint    string `mapstructure:"endpoint" flag:"tracer-endpoint" usage:"OTLP gRPC endpoint"`
-	Insecure    bool   `mapstructure:"insecure" flag:"tracer-insecure" usage:"Use an insecure OTLP connection"`
+// OTelConfig holds OpenTelemetry export settings shared by logs, metrics,
+// and traces.
+type OTelConfig struct {
+	Enabled        bool          `mapstructure:"enabled" flag:"otel-enabled" usage:"Enable OpenTelemetry logs, metrics, and traces"`
+	ServiceName    string        `mapstructure:"service_name" flag:"otel-service-name" usage:"OpenTelemetry service name"`
+	Protocol       string        `mapstructure:"protocol" flag:"otel-protocol" usage:"OTLP protocol (grpc or http)"`
+	Endpoint       string        `mapstructure:"endpoint" flag:"otel-endpoint" usage:"OTLP collector address"`
+	ExportInterval time.Duration `mapstructure:"export_interval" flag:"otel-export-interval" usage:"Telemetry export interval"`
+	Insecure       bool          `mapstructure:"insecure" flag:"otel-insecure" usage:"Disable TLS for OTLP"`
 }
 
 // ServerConfig holds HTTP server configuration.
 type ServerConfig struct {
 	BindAddr        string        `mapstructure:"bind_addr" flag:"bind-addr" usage:"HTTP server address"`
 	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout" flag:"shutdown-timeout" usage:"Shutdown timeout"`
-}
-
-// MetricsConfig holds Prometheus metrics configuration.
-type MetricsConfig struct {
-	Addr string `mapstructure:"addr" flag:"metrics-addr" usage:"Prometheus metrics listener address"`
 }
 
 // GatewayConfig holds routing and resilience configuration.
@@ -139,7 +136,8 @@ type CircuitBreakerConfig struct {
 const (
 	defaultBindAddr         = ":8080"
 	defaultShutdownTimeout  = 30 * time.Second
-	defaultMetricsAddr      = "127.0.0.1:9090"
+	defaultOTelEndpoint     = "localhost:4317"
+	defaultOTelExport       = 5 * time.Second
 	defaultRouteTimeout     = 30 * time.Second
 	defaultHealthInterval   = 10 * time.Second
 	defaultHealthTimeout    = 2 * time.Second
@@ -158,14 +156,13 @@ func Default() *Config {
 			BindAddr:        defaultBindAddr,
 			ShutdownTimeout: defaultShutdownTimeout,
 		},
-		Metrics: MetricsConfig{
-			Addr: defaultMetricsAddr,
-		},
-		Tracer: TracerConfig{
-			Enabled:     false,
-			ServiceName: AppName,
-			Endpoint:    "localhost:4317",
-			Insecure:    true,
+		OTel: OTelConfig{
+			Enabled:        false,
+			ServiceName:    AppName,
+			Protocol:       "grpc",
+			Endpoint:       defaultOTelEndpoint,
+			ExportInterval: defaultOTelExport,
+			Insecure:       false,
 		},
 		Gateway: GatewayConfig{
 			LoadShedding: LoadSheddingConfig{
@@ -227,11 +224,14 @@ func (c *Config) applyDefaults() {
 	if c.Server.ShutdownTimeout <= 0 {
 		c.Server.ShutdownTimeout = defaultShutdownTimeout
 	}
-	if c.Metrics.Addr == "" {
-		c.Metrics.Addr = defaultMetricsAddr
+	if c.OTel.ServiceName == "" {
+		c.OTel.ServiceName = AppName
 	}
-	if c.Tracer.ServiceName == "" {
-		c.Tracer.ServiceName = AppName
+	if c.OTel.Protocol == "" {
+		c.OTel.Protocol = "grpc"
+	}
+	if c.OTel.ExportInterval <= 0 {
+		c.OTel.ExportInterval = defaultOTelExport
 	}
 
 	for i := range c.Gateway.Routes {
@@ -293,11 +293,15 @@ func (c *Config) Validate() error {
 	if c.Server.ShutdownTimeout <= 0 {
 		errs = append(errs, errors.New("server.shutdown_timeout must be positive"))
 	}
-	if c.Metrics.Addr == "" {
-		errs = append(errs, errors.New("metrics.addr is required"))
+	if c.OTel.Enabled && c.OTel.Endpoint == "" {
+		errs = append(errs, errors.New("otel.endpoint is required when OpenTelemetry is enabled"))
 	}
-	if c.Tracer.Enabled && c.Tracer.Endpoint == "" {
-		errs = append(errs, errors.New("tracer.endpoint is required when tracing is enabled"))
+	if c.OTel.Enabled {
+		switch strings.ToLower(strings.TrimSpace(c.OTel.Protocol)) {
+		case "", "grpc", "http":
+		default:
+			errs = append(errs, errors.New("otel.protocol must be grpc or http"))
+		}
 	}
 
 	if c.Gateway.LoadShedding.Enabled {
