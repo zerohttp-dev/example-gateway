@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	otelstack "go.zerohttp.dev/contrib/observability/otel/v2"
 	zh "go.zerohttp.dev/zerohttp/v2"
 	"go.zerohttp.dev/zerohttp/v2/healthcheck"
 	"go.zerohttp.dev/zerohttp/v2/metrics"
@@ -42,13 +43,11 @@ func main() {
 }
 
 func run(cfg *config.Config) error {
-	obs, shutdownObs, err := setupObservability(context.Background(), cfg)
+	obs, err := setupObservability(context.Background(), cfg)
 	if err != nil {
 		return err
 	}
-	if shutdownObs != nil {
-		defer func() { _ = shutdownObs() }()
-	}
+	defer func() { _ = obs.Close() }()
 	if cfg.OTel.Enabled {
 		log.Printf("OpenTelemetry enabled (service=%s, protocol=%s, endpoint=%s, export_interval=%s, insecure=%t)",
 			cfg.OTel.ServiceName, cfg.OTel.Protocol, cfg.OTel.Endpoint, cfg.OTel.ExportInterval, cfg.OTel.Insecure)
@@ -103,28 +102,28 @@ func serve(ctx context.Context, app appServer, timeout time.Duration) error {
 
 // newApp wires the zerohttp server, observability, health checks, and the
 // gateway catch-all routes.
-func newApp(cfg *config.Config, gw *gateway.Gateway, obs observability) *zh.Server {
+func newApp(cfg *config.Config, gw *gateway.Gateway, obs *otelstack.Stack) *zh.Server {
 	httpServer := zh.DefaultHTTPServer()
 	httpServer.Addr = cfg.Server.BindAddr
 	appCfg := zh.Config{
 		HTTP: zh.HTTPConfig{Server: httpServer},
 		Metrics: metrics.Config{
-			Enabled:       new(obs.observer != nil),
-			Observer:      obs.observer,
+			Enabled:       new(obs.Observer != nil),
+			Observer:      obs.Observer,
 			ExcludedPaths: []string{"/livez", "/readyz", "/startupz"},
 		},
 	}
-	if obs.logger != nil {
-		appCfg.Logger = obs.logger
+	if obs.Logger != nil {
+		appCfg.Logger = obs.Logger
 	}
-	if obs.tracer != nil {
-		appCfg.Tracer = tracer.Config{TracerField: obs.tracer}
+	if obs.Tracer != nil {
+		appCfg.Tracer = tracer.Config{TracerField: obs.Tracer}
 	}
 
 	app := zh.New(appCfg)
 
-	if obs.registry != nil {
-		app.Use(withMetricsRegistry(obs.registry))
+	if obs.Registry != nil {
+		app.Use(metrics.RegistryMiddleware(obs.Registry))
 	}
 
 	if cfg.Gateway.LoadShedding.Enabled {
@@ -150,16 +149,6 @@ func newApp(cfg *config.Config, gw *gateway.Gateway, obs observability) *zh.Serv
 	app.CONNECT("/{path...}", gw)
 
 	return app
-}
-
-// withMetricsRegistry exposes the OTel registry adapter to route middleware
-// and handlers that record custom metrics through the zerohttp registry API.
-func withMetricsRegistry(reg metrics.Registry) zh.MiddlewareFunc {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(metrics.WithRegistry(r.Context(), reg)))
-		})
-	}
 }
 
 // readinessHandler reports ready only when every route has at least one

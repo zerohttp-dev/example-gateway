@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	otelstack "go.zerohttp.dev/contrib/observability/otel/v2"
 	"go.zerohttp.dev/zerohttp/v2/zhtest"
 
 	"go.zerohttp.dev/example-gateway/internal/config"
@@ -53,7 +54,7 @@ func TestNewAppRoutes(t *testing.T) {
 	cfg := config.Default()
 	cfg.Gateway.LoadShedding.Enabled = false
 
-	app := newApp(cfg, newTestGateway(t, upstream.URL), observability{})
+	app := newApp(cfg, newTestGateway(t, upstream.URL), &otelstack.Stack{})
 	ts := httptest.NewServer(app)
 	t.Cleanup(ts.Close)
 
@@ -101,7 +102,7 @@ func TestLoadSheddingRejectsWhenSaturated(t *testing.T) {
 		MaxLimit:     1,
 	}
 
-	app := newApp(cfg, newTestGateway(t, upstream.URL), observability{})
+	app := newApp(cfg, newTestGateway(t, upstream.URL), &otelstack.Stack{})
 	ts := httptest.NewServer(app)
 	t.Cleanup(ts.Close)
 
@@ -145,7 +146,7 @@ func TestReadinessFailsWhenUpstreamDown(t *testing.T) {
 	cfg := config.Default()
 	cfg.Gateway.LoadShedding.Enabled = false
 
-	app := newApp(cfg, newTestGateway(t, upstreamURL), observability{})
+	app := newApp(cfg, newTestGateway(t, upstreamURL), &otelstack.Stack{})
 	ts := httptest.NewServer(app)
 	t.Cleanup(ts.Close)
 

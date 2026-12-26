@@ -21,13 +21,13 @@ import (
 )
 
 func TestSetupObservabilityDisabled(t *testing.T) {
-	obs, shutdown, err := setupObservability(context.Background(), &config.Config{})
+	obs, err := setupObservability(context.Background(), &config.Config{})
 	zhtest.AssertNoError(t, err)
-	zhtest.AssertNil(t, shutdown)
-	zhtest.AssertNotNil(t, obs.logger)
-	zhtest.AssertNil(t, obs.tracer)
-	zhtest.AssertNil(t, obs.observer)
-	zhtest.AssertNil(t, obs.registry)
+	zhtest.AssertNotNil(t, obs.Logger)
+	zhtest.AssertNil(t, obs.Tracer)
+	zhtest.AssertNil(t, obs.Observer)
+	zhtest.AssertNil(t, obs.Registry)
+	zhtest.AssertNoError(t, obs.Close())
 }
 
 func TestSetupObservabilityInvalidConfig(t *testing.T) {
@@ -35,7 +35,7 @@ func TestSetupObservabilityInvalidConfig(t *testing.T) {
 	cfg.OTel.Enabled = true
 	cfg.OTel.ServiceName = ""
 
-	_, _, err := setupObservability(context.Background(), cfg)
+	_, err := setupObservability(context.Background(), cfg)
 	if err == nil {
 		t.Fatal("expected configuration error")
 	}
@@ -46,7 +46,7 @@ func TestSetupObservabilityUnsupportedProtocol(t *testing.T) {
 	cfg.OTel.Enabled = true
 	cfg.OTel.Protocol = "udp"
 
-	_, _, err := setupObservability(context.Background(), cfg)
+	_, err := setupObservability(context.Background(), cfg)
 	if err == nil {
 		t.Fatal("expected unsupported protocol error")
 	}
@@ -66,13 +66,12 @@ func TestSetupObservabilityHTTP(t *testing.T) {
 	cfg.OTel.ExportInterval = 100 * time.Millisecond
 	cfg.OTel.Insecure = true
 
-	obs, shutdown, err := setupObservability(context.Background(), cfg)
+	obs, err := setupObservability(context.Background(), cfg)
 	zhtest.AssertNoError(t, err)
-	zhtest.AssertNotNil(t, obs.tracer)
-	zhtest.AssertNotNil(t, obs.observer)
-	zhtest.AssertNotNil(t, obs.registry)
-	zhtest.AssertNotNil(t, shutdown)
-	zhtest.AssertNoError(t, shutdown())
+	zhtest.AssertNotNil(t, obs.Tracer)
+	zhtest.AssertNotNil(t, obs.Observer)
+	zhtest.AssertNotNil(t, obs.Registry)
+	zhtest.AssertNoError(t, obs.Close())
 }
 
 type otlpCollector struct {
@@ -144,9 +143,8 @@ func TestObservabilityPipeline(t *testing.T) {
 	cfg.OTel.Insecure = true
 	cfg.OTel.ExportInterval = 100 * time.Millisecond
 
-	obs, shutdown, err := setupObservability(context.Background(), cfg)
+	obs, err := setupObservability(context.Background(), cfg)
 	zhtest.AssertNoError(t, err)
-	zhtest.AssertNotNil(t, shutdown)
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -162,7 +160,7 @@ func TestObservabilityPipeline(t *testing.T) {
 	zhtest.AssertEqual(t, http.StatusOK, resp.StatusCode)
 	_ = resp.Body.Close()
 
-	zhtest.AssertNoError(t, shutdown())
+	zhtest.AssertNoError(t, obs.Close())
 
 	collector.mu.Lock()
 	defer collector.mu.Unlock()
@@ -221,9 +219,8 @@ func TestObservabilityPipeline(t *testing.T) {
 		t.Fatal("expected exported log record correlated with exported trace")
 	}
 
-	wantInstanceID := instanceID()
-	if len(instanceIDs) != 1 || !instanceIDs[wantInstanceID] {
-		t.Fatalf("exported service.instance.id values = %v, want only %q", instanceIDs, wantInstanceID)
+	if len(instanceIDs) != 1 || instanceIDs[""] {
+		t.Fatalf("exported service.instance.id values = %v, want one non-empty value", instanceIDs)
 	}
 }
 
